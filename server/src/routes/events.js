@@ -14,6 +14,11 @@ import { getSuggestion } from '../services/suggestion.js';
 const router = Router();
 router.use(requireAuth);
 
+// Emails go out in the background so the request does not wait on the mail server.
+const notifyLater = (...args) => {
+  notify(...args).catch((err) => console.error('Notify failed:', err.message));
+};
+
 router.param('id', (req, res, next, id) => {
   if (!mongoose.isValidObjectId(id)) return res.status(404).json({ error: 'Event not found' });
   next();
@@ -136,12 +141,12 @@ router.post(
     const event = await Event.create({ ...data, submittedBy: req.user._id });
 
     const cmos = await User.find({ role: 'cmo' });
-    await notify(cmos, {
+    notifyLater(cmos, {
       event,
       subject: `New event awaiting your review: ${event.title}`,
       text: `${req.user.name} submitted "${event.title}" by ${event.organizer} (${when(event)}).\n\nWhy attend: ${event.justification}\n\nReview it here: ${link(event)}`,
     });
-    await notify(req.user, {
+    notifyLater(req.user, {
       event,
       subject: `Event submitted: ${event.title}`,
       text: `Your event "${event.title}" has been sent to the CMO for review.\n\nTrack it here: ${link(event)}`,
@@ -165,7 +170,7 @@ router.get(
     const stale = await Event.find({ status: 'approved', feedbackRequestedAt: { $ne: null } }).select('_id');
     await Promise.all(stale.map((x) => syncCompleted(x._id)));
 
-    const events = await populate(Event.find(filter).sort({ date: -1 }));
+    const events = await Event.find(filter).sort({ date: -1 }).populate('submittedBy', 'name').lean();
     res.json({ events });
   })
 );
@@ -219,18 +224,18 @@ router.post(
 
     if (decision === 'approved') {
       const ceos = await User.find({ role: 'ceo' });
-      await notify(ceos, {
+      notifyLater(ceos, {
         event,
         subject: `CMO approved, needs your decision: ${event.title}`,
         text: `The CMO approved "${event.title}" (${when(event)}).${comment ? `\nCMO note: ${comment}` : ''}\n\nApprove or reject and choose attendees: ${link(event)}`,
       });
-      await notify([event.submittedBy, req.user], {
+      notifyLater([event.submittedBy, req.user], {
         event,
         subject: `CMO approved: ${event.title}`,
         text: `"${event.title}" was approved by the CMO and now awaits the CEO.\n\n${link(event)}`,
       });
     } else {
-      await notify([event.submittedBy, req.user], {
+      notifyLater([event.submittedBy, req.user], {
         event,
         subject: `CMO rejected: ${event.title}`,
         text: `"${event.title}" was rejected by the CMO.\nReason: ${comment}\n\n${link(event)}`,
@@ -277,18 +282,18 @@ router.post(
 
     const cmos = await User.find({ role: 'cmo' });
     if (decision === 'approved') {
-      await notify(event.attendees, {
+      notifyLater(event.attendees, {
         event,
         subject: `You are attending: ${event.title}`,
         text: `You have been approved to attend "${event.title}" by ${event.organizer} (${when(event)}).${comment ? `\nCEO note: ${comment}` : ''}\n\nAfter the event we will ask you for feedback.\n\n${link(event)}`,
       });
-      await notify([event.submittedBy, ...cmos], {
+      notifyLater([event.submittedBy, ...cmos], {
         event,
         subject: `CEO approved: ${event.title}`,
         text: `"${event.title}" is approved. Attending: ${event.attendees.map((a) => a.name).join(', ')}.\n\n${link(event)}`,
       });
     } else {
-      await notify([event.submittedBy, ...cmos], {
+      notifyLater([event.submittedBy, ...cmos], {
         event,
         subject: `CEO rejected: ${event.title}`,
         text: `"${event.title}" was rejected by the CEO.\nReason: ${comment}\n\n${link(event)}`,

@@ -44,8 +44,9 @@ export function Login({ onLogin }) {
 
 export function Events({ user, open }) {
   const [events, setEvents] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [onlyMine, setOnlyMine] = useState(false);
-  useEffect(() => { api('/events').then((d) => setEvents(d.events)); }, []);
+  useEffect(() => { api('/events').then((d) => setEvents(d.events)).finally(() => setLoading(false)); }, []);
   const needs = user.role === 'cmo' ? 'pending_cmo' : user.role === 'ceo' ? 'pending_ceo' : null;
   const list = onlyMine && needs ? events.filter((e) => e.status === needs) : events;
   return (
@@ -58,7 +59,7 @@ export function Events({ user, open }) {
           </button>
         )}
       </div>
-      {list.length === 0 && <Card><p className="muted">Nothing here yet.</p></Card>}
+      {loading ? <Card><p className="muted">Loading events…</p></Card> : list.length === 0 && <Card><p className="muted">Nothing here yet.</p></Card>}
       <div className="list">
         {list.map((e) => (
           <button key={e._id} className="row card" onClick={() => open(e._id)}>
@@ -127,7 +128,7 @@ export function NewEvent({ open }) {
           <Field label="Agenda"><textarea rows={2} value={f.agenda} onChange={set('agenda')} /></Field>
           <Field label="Why should we attend? *"><textarea required rows={3} value={f.justification} onChange={set('justification')} /></Field>
           <Alert tone={msg.tone}>{msg.text}</Alert>
-          <button className="btn primary" disabled={busy}>Send to CMO</button>
+          <button className="btn primary" disabled={busy}>{busy ? 'Sending…' : 'Send to CMO'}</button>
         </Card>
       </form>
     </>
